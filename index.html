@@ -607,7 +607,7 @@
       <div class="upload-box no-print" id="ppapDropZone" style="background: #f0f9ff; border-color: #38bdf8; padding: 20px;">
         <input type="file" id="ppapFileSelector" accept=".xlsx,.xls" style="display: none;">
         <h3 style="color: #0369a1;" id="ppapDropTitle">📋 Kattints ide vagy húzd be a céges PPAP Excel (.xlsx / .xls) mérési táblázatot</h3>
-        <p id="ppapDropSub">Babtec PPAP kompatibilis DFQ és javított Excel generálás • Fészek- és darabszám-választóval, hibajelzéssel és korrekcióval</p>
+        <p id="ppapDropSub">Babtec PPAP kompatibilis DFQ és javított Excel generálás • Messung pozíciószámok és Kavität 1–16+ fészekblokkok felismerése</p>
       </div>
 
       <div id="ppapWorkspace" style="display: none;">
@@ -658,7 +658,7 @@
           <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
             <div>
               <strong style="font-size: 12px; color: #334155;" id="lblPpapCavSelect">Fészkek kiválasztása:</strong>
-              <span id="ppapCavityCheckboxes" style="display: inline-flex; gap: 6px; margin-left: 6px; flex-wrap: wrap;"></span>
+              <span id="ppapCavityCheckboxes" style="display: inline-flex; gap: 6px; margin-left: 6px; flex-wrap: wrap; align-items: center;"></span>
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
               <strong style="font-size: 12px; color: #334155;" id="lblPpapQtySelect">Darabszám / fészek:</strong>
@@ -3092,27 +3092,21 @@
         let chosenSheetName = null;
         let rows = [];
         let headerRowIdx = -1;
-        let isTwoRowHeader = false;
 
-        // 1. Összes munkalap átvizsgálása a mérési táblázat megtalálásához
+        // 1. Munkalap és táblázatfejléc keresése (Messung + Kavität 1..16 / Nennmaß / Nominal)
         for (const sName of wb.SheetNames) {
           const sheet = wb.Sheets[sName];
           const sheetRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
 
-          for (let r = 0; r < Math.min(80, sheetRows.length); r++) {
-            const row1Str = (sheetRows[r] || []).join(" ");
-            const row2Str = (sheetRows[r + 1] || []).join(" ");
-            const combinedStr = row1Str + " " + row2Str;
+          for (let r = 0; r < Math.min(60, sheetRows.length); r++) {
+            const r1 = (sheetRows[r] || []).join(" ");
+            const r2 = (sheetRows[r + 1] || []).join(" ");
+            const comb = r1 + " " + r2;
 
-            const hasNom = /Nominal|Nom\.|Névleges|Soll|Target/i.test(row1Str);
-            const hasTolSameRow = /Upper|Lower|Felső|Alsó|Oben|Unten|Tol|USL|LSL|Max|Min/i.test(row1Str);
-            const hasTolNextRow = /Upper|Lower|Felső|Alsó|Oben|Unten|Tol|USL|LSL|Max|Min/i.test(combinedStr);
-
-            if (hasNom && (hasTolSameRow || hasTolNextRow)) {
+            if (/Messung|Kavität|Kavität 1|Nennmaß|Nominal/i.test(comb) && /1_1|Kavität|Upper|OT|UT|Toleranz/i.test(comb)) {
               chosenSheetName = sName;
               rows = sheetRows;
               headerRowIdx = r;
-              isTwoRowHeader = !hasTolSameRow && hasTolNextRow;
               break;
             }
           }
@@ -3120,26 +3114,28 @@
         }
 
         if (headerRowIdx === -1) {
-          alert("Nem sikerült felismerni a mérési táblázat fejlécét (Nominal / Tolerance) egyik munkalapon sem!");
+          alert("Nem sikerült felismerni a mérési táblázat fejlécét (Messung / Kavität / Nennmaß) az Excelben!");
           return;
         }
 
-        // 2. Fejléc információk kinyerése a táblázat feletti sorokból
-        let partNr = "";
-        let partName = "";
-        let rev = "A00";
-        let customer = "Brose";
-        let dateStr = "11.08.2025";
+        // Ha a 'Kavität 1' egy sorral a 'Messung' / '1_1' sor felett van, azt is kezeljük
+        const topRow = (headerRowIdx > 0 && /Kavität|Gesamtkavität/i.test((rows[headerRowIdx - 1] || []).join(" ")))
+          ? rows[headerRowIdx - 1]
+          : rows[headerRowIdx];
+        const mainHdrRow = (topRow === rows[headerRowIdx - 1]) ? rows[headerRowIdx] : (rows[headerRowIdx + 1] || rows[headerRowIdx]);
+        const dataStartRow = (topRow === rows[headerRowIdx - 1]) ? headerRowIdx + 1 : headerRowIdx + 2;
 
+        // 2. Fejléc metaadatok (Cikkszám, Megnevezés, Vevő, Dátum) kiolvasása a felső sorokból
+        let partNr = "", partName = "", rev = "A00", customer = "Brose", dateStr = "11.08.2025";
         for (let r = 0; r < headerRowIdx; r++) {
           for (let c = 0; c < rows[r].length; c++) {
             const cell = String(rows[r][c] || "").trim();
             const nextVal = String(rows[r][c + 1] || rows[r][c + 2] || "").trim();
-            if (/Part\s*No\.?|Item\s*No|Cikkszám|Sachnummer|Teile-?Nr/i.test(cell) && nextVal && !partNr) partNr = nextVal;
-            if (/Part\s*Name|Description|Megnevezés|Benennung|Bezeichnung/i.test(cell) && nextVal && !partName) partName = nextVal;
-            if (/Drawing|Rev|Index|Rajz/i.test(cell) && nextVal) rev = nextVal;
-            if (/Customer|Vevő|Kunde/i.test(cell) && nextVal) customer = nextVal;
-            if (/Date|Dátum|Datum/i.test(cell) && nextVal) {
+            if (/Part\s*No\.?|Teile-?Nr|Sachnummer|Cikkszám/i.test(cell) && nextVal && !partNr) partNr = nextVal;
+            if (/Part\s*Name|Benennung|Bezeichnung|Megnevezés/i.test(cell) && nextVal && !partName) partName = nextVal;
+            if (/Drawing|Zeichnung|Index|Rev/i.test(cell) && nextVal) rev = nextVal;
+            if (/Customer|Kunde|Vevő/i.test(cell) && nextVal) customer = nextVal;
+            if (/Date|Datum|Dátum/i.test(cell) && nextVal) {
               const m = nextVal.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
               if (m) dateStr = `${m[3].padStart(2, '0')}.${m[2].padStart(2, '0')}.${m[1]}`;
               else dateStr = nextVal;
@@ -3147,63 +3143,83 @@
           }
         }
 
-        const hdrRow = rows[headerRowIdx] || [];
-        const subHdrRow = rows[headerRowIdx + 1] || [];
-        const dataStartRow = isTwoRowHeader ? headerRowIdx + 2 : headerRowIdx + 1;
-
-        // 3. Oszlopok beazonosítása (1 vagy 2 soros fejlécből)
-        let colItem = -1, colDesc = -1, colNom = -1, colUpper = -1, colLower = -1, colMax = -1, colMin = -1;
-        const maxCols = Math.max(hdrRow.length, subHdrRow.length);
+        // 3. Oszlopok pontos azonosítása (Messung, Nennmaß, UT, OT, min, max)
+        let colItem = -1, colDesc = -1, colNom = -1, colUpper = -1, colLower = -1, colMin = -1, colMax = -1;
+        const maxCols = Math.max(topRow.length, mainHdrRow.length);
 
         for (let c = 0; c < maxCols; c++) {
-          const h1 = String(hdrRow[c] || "").trim();
-          const h2 = String(subHdrRow[c] || "").trim();
-          const hComb = (h1 + " " + h2).trim();
+          const hTop = String(topRow[c] || "").trim();
+          const hMain = String(mainHdrRow[c] || "").trim();
+          const hAll = (hTop + " " + hMain).trim();
 
-          if (/^(Item|No\.?|Pos\.?|Tétel|Merkmal\s*Nr)/i.test(hComb) && colItem === -1) colItem = c;
-          else if (/Characteristic|Description|Megnevezés|Bezeichnung|Merkmal/i.test(hComb) && colDesc === -1) colDesc = c;
-          else if (/Nominal|Nom\.|Névleges|Soll/i.test(hComb) && colNom === -1) colNom = c;
-          else if (/Upper|USL|Felső|Oben|\+Tol/i.test(hComb) && colUpper === -1) colUpper = c;
-          else if (/Lower|LSL|Alsó|Unten|\-Tol/i.test(hComb) && colLower === -1) colLower = c;
-          else if (/^Max/i.test(hComb) && colMax === -1) colMax = c;
-          else if (/^Min/i.test(hComb) && colMin === -1) colMin = c;
+          if (/^(Messung|Pos\.?|Item|Nr\.?)$/i.test(hMain) || /^Messung$/i.test(hTop)) colItem = c;
+          else if (/Merkmal|Bezeichnung|Description|Characteristic|Prüfmaß/i.test(hAll) && colDesc === -1) colDesc = c;
+          else if (/^(Nennmaß|Nominal|Nom\.?|Soll|Névleges)$/i.test(hMain) || /Nennmaß|Nominal/i.test(hAll)) {
+            if (colNom === -1) colNom = c;
+          }
+          else if (/^(OT|Oberes?\s*Abmaß|Upper\s*Tol\.?|USL|\+Tol)$/i.test(hMain) && colUpper === -1) colUpper = c;
+          else if (/^(UT|Unteres?\s*Abmaß|Lower\s*Tol\.?|LSL|\-Tol)$/i.test(hMain) && colLower === -1) colLower = c;
+          else if (/^(min\.?|Min\s*Wert|Untere\s*Grenze)$/i.test(hMain) && colMin === -1) colMin = c;
+          else if (/^(max\.?|Max\s*Wert|Obere\s*Grenze)$/i.test(hMain) && colMax === -1) colMax = c;
         }
-        if (colItem === -1) colItem = 0;
-        if (colDesc === -1) colDesc = 1;
+        if (colItem === -1) colItem = 2; // C oszlop (Messung)
 
-        // 4. Fészek és darab oszlopok felderítése (pl. Cav.1, Cav.2 vagy Fészek 1...)
+        // 4. Fészek és darab oszlopok felderítése (Kavität 1..16+: 1_1..16_5)
+        // A Gesamtkavität és a függőleges elválasztó oszlopok kizárása!
         const sampleColumns = [];
-        let currentCav = "Cav.1";
-        const cavSampleCounters = {};
+        let activeCavBlock = "";
+        let inGesamtBlock = false;
+        const cavCounters = {};
 
-        const startSampleCol = Math.max(colNom, colUpper, colLower, colMax, colMin) + 1;
-        for (let c = startSampleCol; c < maxCols; c++) {
-          const topTxt = String(hdrRow[c] || "").trim();
-          const subTxt = String(subHdrRow[c] || "").trim();
+        for (let c = 0; c < maxCols; c++) {
+          const hTop = String(topRow[c] || "").trim();
+          const hMain = String(mainHdrRow[c] || "").trim();
 
-          if (/Cav|Fészek|Nest|Kavit/i.test(topTxt)) {
-            currentCav = topTxt.replace(/\s+/g, '');
-          } else if (/Cav|Fészek|Nest|Kavit/i.test(subTxt)) {
-            currentCav = subTxt.replace(/\s+/g, '');
+          if (/Gesamtkavität|Gesamt/i.test(hTop) || /Gesamtkavität|Gesamt/i.test(hMain)) {
+            inGesamtBlock = true;
+            activeCavBlock = "";
+            continue;
           }
 
-          let hasNumericData = false;
-          for (let r = dataStartRow; r < Math.min(dataStartRow + 20, rows.length); r++) {
-            if (!isNaN(parseNumSafe(rows[r][c]))) {
-              hasNumericData = true;
-              break;
-            }
+          const mCavTop = hTop.match(/Kavität\s*(\d+)|Cav\.?\s*(\d+)/i);
+          if (mCavTop) {
+            inGesamtBlock = false;
+            const cavNum = mCavTop[1] || mCavTop[2];
+            activeCavBlock = `Kavität ${cavNum}`;
           }
 
-          if (hasNumericData) {
-            cavSampleCounters[currentCav] = (cavSampleCounters[currentCav] || 0) + 1;
-            const sampleIdx = cavSampleCounters[currentCav];
+          if (inGesamtBlock) continue;
+
+          // Ha a cella alfejléce pl. "1_1", "2_1", ..., "16_1" formátumú (fészek_darab)
+          const mSubSample = hMain.match(/^(\d+)_(\d+)$/);
+          if (mSubSample) {
+            const cavNum = mSubSample[1];
+            const pcsNum = parseInt(mSubSample[2], 10);
+            const cavName = `Kavität ${cavNum}`;
             sampleColumns.push({
               colIndex: c,
-              cavity: currentCav,
-              sampleIndex: sampleIdx,
-              label: `${currentCav} #${sampleIdx}`
+              cavity: cavName,
+              sampleIndex: pcsNum,
+              label: `${cavName} (${hMain})`
             });
+          } else if (activeCavBlock && !/^(Kavität|Cav|Mittel|Min|Max|Cp|Cpk|Std|Abw|Status|IO|NIO)/i.test(hMain)) {
+            let hasNums = false;
+            for (let r = dataStartRow; r < Math.min(dataStartRow + 15, rows.length); r++) {
+              if (!isNaN(parseNumSafe(rows[r][c]))) {
+                hasNums = true;
+                break;
+              }
+            }
+            if (hasNums && c > Math.max(colNom, colUpper, colLower, colMin, colMax)) {
+              cavCounters[activeCavBlock] = (cavCounters[activeCavBlock] || 0) + 1;
+              const pcsNum = cavCounters[activeCavBlock];
+              sampleColumns.push({
+                colIndex: c,
+                cavity: activeCavBlock,
+                sampleIndex: pcsNum,
+                label: `${activeCavBlock} #${pcsNum}`
+              });
+            }
           }
         }
 
@@ -3211,31 +3227,36 @@
         const items = [];
         for (let r = dataStartRow; r < rows.length; r++) {
           const row = rows[r];
-          const nom = parseNumSafe(row[colNom]);
-          if (isNaN(nom)) continue;
+          const messungVal = String(row[colItem] || "").trim();
+          const nom = colNom !== -1 ? parseNumSafe(row[colNom]) : NaN;
 
-          const itemNo = String(row[colItem] || (items.length + 1)).trim();
-          const desc = String(row[colDesc] || `Dim_${itemNo}`).trim();
+          if (!messungVal && isNaN(nom)) continue;
+          if (/^(Summe|Mittel|Min|Max|Cp|Cpk)/i.test(messungVal)) continue;
+
+          const itemNo = messungVal || String(items.length + 1);
+          const desc = (colDesc !== -1 && row[colDesc]) ? String(row[colDesc]).trim() : `Dim_${itemNo}`;
 
           let upper = colUpper !== -1 ? parseNumSafe(row[colUpper]) : NaN;
           let lower = colLower !== -1 ? parseNumSafe(row[colLower]) : NaN;
           let minTol = colMin !== -1 ? parseNumSafe(row[colMin]) : NaN;
           let maxTol = colMax !== -1 ? parseNumSafe(row[colMax]) : NaN;
 
-          if (!isNaN(upper) || !isNaN(lower)) {
+          const baseNom = !isNaN(nom) ? nom : 0;
+
+          if (!isNaN(minTol) && !isNaN(maxTol)) {
+            if (isNaN(lower)) lower = +(minTol - baseNom).toFixed(4);
+            if (isNaN(upper)) upper = +(maxTol - baseNom).toFixed(4);
+          } else if (!isNaN(upper) || !isNaN(lower)) {
             if (isNaN(upper)) upper = 0;
             if (isNaN(lower)) lower = 0;
             if (lower > 0 && upper >= 0) lower = -lower;
-            minTol = +(nom + lower).toFixed(4);
-            maxTol = +(nom + upper).toFixed(4);
-          } else if (!isNaN(minTol) && !isNaN(maxTol)) {
-            lower = +(minTol - nom).toFixed(4);
-            upper = +(maxTol - nom).toFixed(4);
+            minTol = +(baseNom + lower).toFixed(4);
+            maxTol = +(baseNom + upper).toFixed(4);
           } else {
             upper = 0;
             lower = 0;
-            minTol = nom;
-            maxTol = nom;
+            minTol = baseNom;
+            maxTol = baseNom;
           }
 
           const values = {};
@@ -3253,7 +3274,7 @@
               enabled: true,
               itemNo,
               desc,
-              nom,
+              nom: baseNom,
               upper,
               lower,
               minTol,
@@ -3263,6 +3284,17 @@
             });
           }
         }
+
+        // Ismétlődő Messung pozíciószámok (pl. 170, 420_1) egyedivé tétele a Babtec DFQ-hoz
+        const seenCounts = {};
+        items.forEach(it => { seenCounts[it.itemNo] = (seenCounts[it.itemNo] || 0) + 1; });
+        const curIdx = {};
+        items.forEach(it => {
+          if (seenCounts[it.itemNo] > 1) {
+            curIdx[it.itemNo] = (curIdx[it.itemNo] || 0) + 1;
+            it.itemNo = `${it.itemNo}_${curIdx[it.itemNo]}`;
+          }
+        });
 
         const uniqueCavities = [...new Set(sampleColumns.map(s => s.cavity))];
 
@@ -3288,9 +3320,12 @@
         document.getElementById('ppap_datum').value = dateStr || "11.08.2025";
 
         const cavContainer = document.getElementById('ppapCavityCheckboxes');
-        cavContainer.innerHTML = uniqueCavities.map(cav => `
+        cavContainer.innerHTML = `
+          <button type="button" class="btn btn-outline" style="padding: 2px 7px; font-size: 11px;" onclick="setAllPpapCavities(true)">Mind</button>
+          <button type="button" class="btn btn-outline" style="padding: 2px 7px; font-size: 11px;" onclick="setAllPpapCavities(false)">Egyik sem</button>
+        ` + uniqueCavities.map(cav => `
           <label class="checkbox-pill">
-            <input type="checkbox" checked onchange="togglePpapCavity('${cav}', this.checked)">
+            <input type="checkbox" class="chk-ppap-cav" value="${cav}" checked onchange="togglePpapCavity('${cav}', this.checked)">
             ${cav}
           </label>
         `).join('');
@@ -3300,6 +3335,16 @@
       } catch (err) {
         alert("Hiba a PPAP Excel fájl feldolgozásakor: " + err.message);
       }
+    }
+
+    function setAllPpapCavities(state) {
+      if (!ppapData) return;
+      document.querySelectorAll('.chk-ppap-cav').forEach(chk => {
+        chk.checked = state;
+        if (state) ppapData.selectedCavities.add(chk.value);
+        else ppapData.selectedCavities.delete(chk.value);
+      });
+      renderPpapTable();
     }
 
     function togglePpapCavity(cav, isChecked) {
@@ -3403,7 +3448,7 @@
             <div style="margin-top:8px; max-height:110px; overflow-y:auto; font-size:12px; background:#fff; padding:8px; border-radius:4px; border:1px solid #fde68a;">
               ${errorList.map(e => `
                 <div style="display:flex; justify-content:space-between; align-items:center; padding:2px 0; border-bottom:1px solid #f1f5f9;">
-                  <span>Tétel <b>${e.itemNo}</b> (${e.desc}) &bull; <b>${e.colLabel}</b>: <span style="color:var(--danger); font-weight:bold;">${e.val.toFixed(4)}</span> (Tűrés: ${e.minTol} .. ${e.maxTol})</span>
+                  <span>Messung <b>${e.itemNo}</b> (${e.desc}) &bull; <b>${e.colLabel}</b>: <span style="color:var(--danger); font-weight:bold;">${e.val.toFixed(4)}</span> (Tűrés: ${e.minTol} .. ${e.maxTol})</span>
                   <button class="btn btn-warning" style="padding:2px 8px; font-size:11px;" onclick="fixSinglePpapCell(${e.itemIdx}, '${e.colLabel}')" type="button">⚡ Javítás</button>
                 </div>
               `).join('')}
@@ -3421,7 +3466,7 @@
       const thead = document.getElementById('ppapTableHead');
       let hHtml = `<tr>
         <th style="width:40px;">DFQ?</th>
-        <th class="megn-col">Tétel</th>
+        <th class="megn-col">Messung</th>
         <th style="text-align:left; min-width:140px;">Megnevezés</th>
         <th class="tol-col">Névleges</th>
         <th class="tol-col">Min</th>
@@ -3482,7 +3527,7 @@
       const baseTime = document.getElementById('ppap_uhrzeit').value.trim() || "08:00:00";
 
       const activeItems = ppapData.items.filter(it => it.enabled);
-      const cavNames = [...new Set(colsToExport.map(c => c.cavity))].join("_");
+      const cavNames = [...new Set(colsToExport.map(c => c.cavity))].join("_").replace(/\s+/g, '');
 
       const lines = [];
       lines.push(`K0100 ${activeItems.length}`);
@@ -3575,7 +3620,8 @@
         const dfqText = buildPpapDfqContent(cavCols);
         const bytes = new Uint8Array(dfqText.length);
         for (let i = 0; i < dfqText.length; i++) bytes[i] = dfqText.charCodeAt(i) & 0xFF;
-        zip.file(`${partNr}_${cav}_PPAP.DFQ`, bytes);
+        const cleanCav = cav.replace(/\s+/g, '_');
+        zip.file(`${partNr}_${cleanCav}_PPAP.DFQ`, bytes);
       });
 
       const content = await zip.generateAsync({ type: "blob" });
@@ -3593,7 +3639,7 @@
         return;
       }
 
-      const headers = ["Tétel", "Megnevezés", "Névleges", "Alsó tűrés", "Felső tűrés", "Min", "Max", ...cols.map(c => c.label)];
+      const headers = ["Messung", "Megnevezés", "Névleges", "Alsó tűrés", "Felső tűrés", "Min", "Max", ...cols.map(c => c.label)];
       const wsRows = [headers];
 
       ppapData.items.forEach(item => {
