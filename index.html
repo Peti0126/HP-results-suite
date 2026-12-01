@@ -11,7 +11,7 @@
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
   </script>
 
-  <!-- SheetJS az Excel (.xlsx) exportáláshoz -->
+  <!-- SheetJS az Excel (.xlsx) beolvasáshoz és exportáláshoz -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
   <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
@@ -131,6 +131,7 @@
       margin-bottom: 20px;
       border-bottom: 2px solid var(--border);
       padding-bottom: 8px;
+      flex-wrap: wrap;
     }
 
     .tab-btn {
@@ -210,12 +211,11 @@
       margin-bottom: 12px;
       flex-wrap: wrap;
     }
-    .filter-bar input[type="text"] {
+    .filter-bar input[type="text"], .filter-bar select {
       padding: 6px 10px;
       border: 1px solid var(--border);
       border-radius: 4px;
       font-size: 12px;
-      width: 220px;
     }
 
     details.error-accordion, details.prod-accordion {
@@ -431,6 +431,26 @@
     .barcode-svg { max-height: 38px; width: 100%; }
     .meta-text { font-size: 11px; color: #555; margin-top: 2px; }
 
+    .ppap-cell-input {
+      width: 78px;
+      padding: 4px 6px;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .ppap-cell-input.nok {
+      background: #fecaca;
+      border-color: #ef4444;
+      color: #991b1b;
+    }
+    .ppap-cell-input.ok-fixed {
+      background: #dcfce7;
+      border-color: #10b981;
+      color: #166534;
+    }
+
     @media print {
       body * { visibility: hidden; }
       #printableSetterSheet, #printableSetterSheet * { visibility: visible; }
@@ -446,7 +466,7 @@
     <header class="no-print">
       <div class="app-title">
         <h1>HP Metrology Suite 2026</h1>
-        <p id="appSubtitle">1. Ellenőrzés &bull; 2. Gyártói Gyorsnézet &bull; 3. Excel &bull; 4. Vonalkód Mátrix</p>
+        <p id="appSubtitle">1. Ellenőrzés &bull; 2. Gyártói Gyorsnézet &bull; 3. Excel &bull; 4. Vonalkód &bull; 5. PPAP Excel &rarr; DFQ</p>
       </div>
       <div class="header-right">
         <div class="lang-switcher">
@@ -472,6 +492,7 @@
       <button class="tab-btn" id="btnTabProduction" type="button" style="background: #fef3c7; color: #78350f;">🏭 2. Gyártói Nézet</button>
       <button class="tab-btn" id="btnTabExcel" type="button">📑 3. Excel Táblázat</button>
       <button class="tab-btn" id="btnTabMatrix" type="button">📊 4. Vonalkód Mátrix</button>
+      <button class="tab-btn" id="btnTabPpap" type="button" style="background: #e0f2fe; color: #0369a1;">📋 5. PPAP Excel &rarr; DFQ</button>
     </div>
 
     <!-- 1. TAB: JEGYZŐKÖNYV ELLENŐRZŐ -->
@@ -500,7 +521,6 @@
         </button>
       </div>
 
-      <!-- 1. PANEL: GYÁRTÁSI HŐTÉRKÉP (LEGELÖL) -->
       <details class="prod-accordion" id="accProdHeatmap" open>
         <summary>
           <span id="titleProdHeatmap">📊 1. Gyártási Hőtérkép: <span style="color:var(--success)">■ Tűrésen belül</span> | <span style="color:var(--warning)">■ Határon táncol (Cpk figy.)</span> | <span style="color:var(--danger)">■ Tűrésen kívül</span></span>
@@ -524,7 +544,6 @@
         </div>
       </details>
 
-      <!-- 2. PANEL: TŰRÉSEN KÍVÜLI MÉRETEK & GÉPBEÁLLÍTÁSI ELTÉRÉSEK -->
       <details class="prod-accordion" id="accProdDelta" open>
         <summary style="background: #fffbeb; color: #991b1b;">
           <span id="titleProdDelta">⚠️ 2. Tűrésen Kívüli Méretek & Szükséges Gépbeállítási Eltérések (&Delta;)</span>
@@ -535,7 +554,6 @@
         </div>
       </details>
 
-      <!-- 3. PANEL: FÉSZEK STÁTUSZ KÁRTYÁK -->
       <details class="prod-accordion" id="accProdNest" open>
         <summary>
           <span id="titleProdNest">📦 3. Fészek Státuszok (OK / NOK Blokkok)</span>
@@ -545,7 +563,6 @@
           <div class="nest-cards-grid" id="prodNestCards"></div>
         </div>
       </details>
-
     </div>
 
     <!-- 3. TAB: EXCEL TÁBLÁZAT -->
@@ -582,6 +599,101 @@
           <thead id="matrixBarcodeHead"></thead>
           <tbody id="matrixBarcodeBody"></tbody>
         </table>
+      </div>
+    </div>
+
+    <!-- 5. TAB: PPAP EXCEL -> BABTEC DFQ / EXCEL -->
+    <div id="tab-ppap" class="tab-pane">
+      <div class="upload-box no-print" id="ppapDropZone" style="background: #f0f9ff; border-color: #38bdf8; padding: 20px;">
+        <input type="file" id="ppapFileSelector" accept=".xlsx,.xls" style="display: none;">
+        <h3 style="color: #0369a1;" id="ppapDropTitle">📋 Kattints ide vagy húzd be a céges PPAP Excel (.xlsx / .xls) mérési táblázatot</h3>
+        <p id="ppapDropSub">Babtec PPAP kompatibilis DFQ és javított Excel generálás • Fészek- és darabszám-választóval, hibajelzéssel és korrekcióval</p>
+      </div>
+
+      <div id="ppapWorkspace" style="display: none;">
+        <!-- Fejléc / Babtec Metaadatok -->
+        <div class="card" style="background: #fff; padding: 16px 20px; border-radius: var(--radius); border: 1px solid var(--border); margin-bottom: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+            <h3 style="font-size: 16px; color: #0369a1;" id="ppapMetaTitle">⚙️ Babtec PPAP Fejléc Adatok (DFQ K-tagek)</h3>
+            <span style="font-size: 12px; color: #64748b;" id="ppapLoadedFileName"></span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px;">
+            <div class="form-group">
+              <label>Cikkszám (K1001):</label>
+              <input type="text" id="ppap_teileNr">
+            </div>
+            <div class="form-group">
+              <label>Megnevezés (K1003):</label>
+              <input type="text" id="ppap_teileBez">
+            </div>
+            <div class="form-group">
+              <label>Rajzszám / Rev. (K1041):</label>
+              <input type="text" id="ppap_rajzszam">
+            </div>
+            <div class="form-group">
+              <label>Vevő / Megrendelő (K1053):</label>
+              <input type="text" id="ppap_kunde">
+            </div>
+            <div class="form-group">
+              <label>Gép száma (K1081):</label>
+              <input type="text" id="ppap_maschine" value="KS004">
+            </div>
+            <div class="form-group">
+              <label>Mérőgép azonosító (K1201):</label>
+              <input type="text" id="ppap_k1201" value="143122070061">
+            </div>
+            <div class="form-group">
+              <label>Dátum (DD.MM.YYYY):</label>
+              <input type="text" id="ppap_datum">
+            </div>
+            <div class="form-group">
+              <label>Kezdő idő (+5 mp/db):</label>
+              <input type="text" id="ppap_uhrzeit" value="08:00:00">
+            </div>
+          </div>
+        </div>
+
+        <!-- Fészek és Darabszám Választó + Export Gombok -->
+        <div class="filter-bar" style="padding: 12px 16px; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+            <div>
+              <strong style="font-size: 12px; color: #334155;" id="lblPpapCavSelect">Fészkek kiválasztása:</strong>
+              <span id="ppapCavityCheckboxes" style="display: inline-flex; gap: 6px; margin-left: 6px; flex-wrap: wrap;"></span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px;">
+              <strong style="font-size: 12px; color: #334155;" id="lblPpapQtySelect">Darabszám / fészek:</strong>
+              <select id="ppapSampleLimit" onchange="renderPpapTable()">
+                <option value="ALL">Összes darab</option>
+                <option value="1">1 db / fészek</option>
+                <option value="2">2 db / fészek</option>
+                <option value="3">3 db / fészek</option>
+                <option value="4">4 db / fészek</option>
+                <option value="5">5 db / fészek</option>
+              </select>
+            </div>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="ppapNokOnly" onchange="renderPpapTable()">
+              <span id="lblPpapNokOnly">Csak hibás (NOK) sorok</span>
+            </label>
+          </div>
+
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-dfq" onclick="exportPpapDfqSingle()" type="button" id="btnPpapExportDfq">📊 Babtec DFQ Letöltése (Egyben)</button>
+            <button class="btn btn-primary" onclick="exportPpapDfqZipByCavity()" type="button" id="btnPpapExportDfqZip">📦 DFQ Fészkenként (.ZIP)</button>
+            <button class="btn btn-success" onclick="exportPpapExcel()" type="button" id="btnPpapExportExcel">📥 Javított Excel (.xlsx)</button>
+          </div>
+        </div>
+
+        <!-- Hibajelző és Javító Panel (ahogy a többi modulnál) -->
+        <div id="ppapErrorSummary"></div>
+
+        <!-- PPAP Táblázat -->
+        <div class="table-container" style="max-height: 600px; overflow: auto;">
+          <table>
+            <thead id="ppapTableHead"></thead>
+            <tbody id="ppapTableBody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
 
@@ -745,13 +857,14 @@
 
     const i18n = {
       hu: {
-        appSubtitle: "1. Ellenőrzés &bull; 2. Gyártói Gyorsnézet &bull; 3. Excel &bull; 4. Vonalkód Mátrix",
+        appSubtitle: "1. Ellenőrzés &bull; 2. Gyártói Gyorsnézet &bull; 3. Excel &bull; 4. Vonalkód &bull; 5. PPAP Excel &rarr; DFQ",
         dropTitle: "Kattints ide vagy húzd be a mérési TXT, Zeiss CALYPSO PDF vagy kész DFQ fájlokat",
         dropSub: "Hardver-azonosított DFQ generálás, 5 mp-es időeltolás, közvetlen DFQ és PDF feldolgozás",
         tabValidator: "🔍 1. Jegyzőkönyv Ellenőrző",
         tabProduction: "🏭 2. Gyártói Nézet",
         tabExcel: "📑 3. Excel Táblázat",
         tabMatrix: "📊 4. Vonalkód Mátrix",
+        tabPpap: "📋 5. PPAP Excel → DFQ",
         emptyMsg: "Kérlek tölts fel mérési jegyzőkönyveket (.pdf, .txt vagy .dfq) az ellenőrzéshez!",
         btnDfqAll: "📊 Összes DFQ Letöltése (.ZIP)",
         btnTxtAll: "📦 Összes TXT Letöltése (.ZIP)",
@@ -837,13 +950,14 @@
         footerText: "© 2026 Horváth Péter. Saját fejlesztés. A szellemi tulajdon és a forráskód védett."
       },
       de: {
-        appSubtitle: "1. Prüfung &bull; 2. Fertigungs-Schnellansicht &bull; 3. Excel &bull; 4. Barcode-Matrix",
+        appSubtitle: "1. Prüfung &bull; 2. Fertigungs-Schnellansicht &bull; 3. Excel &bull; 4. Barcode &bull; 5. PPAP Excel &rarr; DFQ",
         dropTitle: "Hier klicken oder TXT-, Zeiss CALYPSO PDF- oder DFQ-Dateien ablegen",
         dropSub: "Hardware-identifizierte DFQ-Generierung, 5s-Zeitverschiebung, direkte DFQ- & PDF-Verarbeitung",
         tabValidator: "🔍 1. Protokoll-Prüfung",
         tabProduction: "🏭 2. Fertigungs-Schnellansicht",
         tabExcel: "📑 3. Excel-Tabelle",
         tabMatrix: "📊 4. Barcode-Matrix",
+        tabPpap: "📋 5. PPAP Excel → DFQ",
         emptyMsg: "Bitte Messprotokolle (.pdf, .txt oder .dfq) zur Überprüfung hochladen!",
         btnDfqAll: "📊 Alle DFQ herunterladen (.ZIP)",
         btnTxtAll: "📦 Alle TXT herunterladen (.ZIP)",
@@ -929,13 +1043,14 @@
         footerText: "© 2026 Horváth Péter. Eigene Entwicklung. Geistiges Eigentum und Quellcode geschützt."
       },
       en: {
-        appSubtitle: "1. Inspection &bull; 2. Production View &bull; 3. Excel &bull; 4. Barcode Matrix",
+        appSubtitle: "1. Inspection &bull; 2. Production View &bull; 3. Excel &bull; 4. Barcode &bull; 5. PPAP Excel &rarr; DFQ",
         dropTitle: "Click here or drop measurement TXT, Zeiss CALYPSO PDF or DFQ files",
         dropSub: "Hardware-identified DFQ export, 5s timestamp stepping, native DFQ & PDF parsing",
         tabValidator: "🔍 1. Report Validator",
         tabProduction: "🏭 2. Production View",
         tabExcel: "📑 3. Excel Spreadsheet",
         tabMatrix: "📊 4. Barcode Matrix",
+        tabPpap: "📋 5. PPAP Excel → DFQ",
         emptyMsg: "Please upload measurement reports (.pdf, .txt, or .dfq) to validate!",
         btnDfqAll: "📊 Download All DFQ (.ZIP)",
         btnTxtAll: "📦 Download All TXT (.ZIP)",
@@ -1037,6 +1152,7 @@
       renderValidatorView();
       renderMatrixViews();
       renderProductionView();
+      if (ppapData) renderPpapTable();
     }
 
     function applyLanguage() {
@@ -1049,6 +1165,7 @@
       document.getElementById('btnTabProduction').textContent = t.tabProduction;
       document.getElementById('btnTabExcel').textContent = t.tabExcel;
       document.getElementById('btnTabMatrix').textContent = t.tabMatrix;
+      document.getElementById('btnTabPpap').textContent = t.tabPpap;
 
       document.getElementById('matrixCardTitle').textContent = t.barcodeTitle;
       document.getElementById('matrixCardSub').textContent = t.barcodeSub;
@@ -1124,24 +1241,16 @@
         pane.style.display = 'none';
       });
 
-      if (tabId === 'validator') {
-        document.getElementById('btnTabValidator').classList.add('active');
-        const p = document.getElementById('tab-validator');
-        p.classList.add('active');
-        p.style.display = 'block';
-      } else if (tabId === 'production') {
-        document.getElementById('btnTabProduction').classList.add('active');
-        const p = document.getElementById('tab-production');
-        p.classList.add('active');
-        p.style.display = 'block';
-      } else if (tabId === 'excel') {
-        document.getElementById('btnTabExcel').classList.add('active');
-        const p = document.getElementById('tab-excel');
-        p.classList.add('active');
-        p.style.display = 'block';
-      } else if (tabId === 'matrix') {
-        document.getElementById('btnTabMatrix').classList.add('active');
-        const p = document.getElementById('tab-matrix');
+      const map = {
+        validator: ['btnTabValidator', 'tab-validator'],
+        production: ['btnTabProduction', 'tab-production'],
+        excel: ['btnTabExcel', 'tab-excel'],
+        matrix: ['btnTabMatrix', 'tab-matrix'],
+        ppap: ['btnTabPpap', 'tab-ppap']
+      };
+      if (map[tabId]) {
+        document.getElementById(map[tabId][0]).classList.add('active');
+        const p = document.getElementById(map[tabId][1]);
         p.classList.add('active');
         p.style.display = 'block';
       }
@@ -1151,9 +1260,10 @@
     document.getElementById('btnTabProduction').addEventListener('click', () => activateTab('production'));
     document.getElementById('btnTabExcel').addEventListener('click', () => activateTab('excel'));
     document.getElementById('btnTabMatrix').addEventListener('click', () => activateTab('matrix'));
+    document.getElementById('btnTabPpap').addEventListener('click', () => activateTab('ppap'));
 
     function naturalCompare(a, b) {
-      return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+      return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
     }
 
     function formatMegnevezes(name) {
@@ -1959,13 +2069,15 @@
             <p>${t.allFixedSub}</p>
           </div>
         `;
-      } else {
+      } else if (loadedFiles.length > 0) {
         overview.innerHTML = `
           <div class="alert-box success">
             <h3>${t.allOkMsg}</h3>
             <p>${loadedFiles.length} ${t.inFiles} ${t.allOkSub}</p>
           </div>
         `;
+      } else {
+        overview.innerHTML = `<div class="alert-box warning" id="emptyValidatorMsg">${t.emptyMsg}</div>`;
       }
 
       let cardsHtml = "";
@@ -2814,9 +2926,7 @@
     function renderProductionView() {
       const t = i18n[currentLang];
       const nestCardsContainer = document.getElementById('prodNestCards');
-      const titleProdNest = document.getElementById('titleProdNest');
       const accProdDelta = document.getElementById('accProdDelta');
-      const titleProdDelta = document.getElementById('titleProdDelta');
       const deltaCardsContainer = document.getElementById('prodDeltaCards');
       const heatmapWrapper = document.getElementById('prodHeatmapWrapper');
       const heatmapHead = document.getElementById('prodHeatmapHead');
@@ -2835,13 +2945,10 @@
 
       let nestCardsHtml = "";
       const deltaList = [];
-      let okCount = 0;
-      let nokCount = 0;
 
       loadedFiles.forEach((file, i) => {
         const errors = file.parsedItems.filter(it => it.enabled !== false && isStillError(it));
         const isOk = errors.length === 0;
-        if (isOk) okCount++; else nokCount++;
         const nestName = file.headerData.bemerkung || `F${i + 1}`;
 
         nestCardsHtml += `
@@ -2948,6 +3055,536 @@
       heatmapWrapper.style.display = "block";
 
       filterHeatmap();
+    }
+
+    // =========================================================================
+    // 5. MODUL: PPAP EXCEL -> BABTEC DFQ / EXCEL KONVERTER ÉS VALIDÁTOR
+    // =========================================================================
+    let ppapData = null;
+
+    const ppapDropZone = document.getElementById('ppapDropZone');
+    const ppapFileInput = document.getElementById('ppapFileSelector');
+
+    ppapDropZone.addEventListener('click', () => ppapFileInput.click());
+    ppapDropZone.addEventListener('dragover', (e) => { e.preventDefault(); ppapDropZone.style.borderColor = "#0284c7"; });
+    ppapDropZone.addEventListener('dragleave', () => { ppapDropZone.style.borderColor = "#38bdf8"; });
+    ppapDropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      ppapDropZone.style.borderColor = "#38bdf8";
+      if (e.dataTransfer.files.length) handlePpapExcelUpload(e.dataTransfer.files[0]);
+    });
+    ppapFileInput.addEventListener('change', (e) => {
+      if (e.target.files.length) handlePpapExcelUpload(e.target.files[0]);
+    });
+
+    function parseNumSafe(val) {
+      if (val === null || val === undefined || val === "") return NaN;
+      if (typeof val === "number") return val;
+      const cleaned = String(val).replace(',', '.').replace(/[^\d.+-]/g, '');
+      return parseFloat(cleaned);
+    }
+
+    async function handlePpapExcelUpload(file) {
+      try {
+        const buffer = await file.arrayBuffer();
+        const wb = XLSX.read(buffer, { type: 'array' });
+        const sheetName = wb.SheetNames[0];
+        const sheet = wb.Sheets[sheetName];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+
+        // Fejléc információk kinyerése a felső sorokból
+        let partNr = "";
+        let partName = "";
+        let rev = "A00";
+        let customer = "Brose";
+        let dateStr = "11.08.2025";
+
+        for (let r = 0; r < Math.min(18, rows.length); r++) {
+          for (let c = 0; c < rows[r].length; c++) {
+            const cell = String(rows[r][c] || "").trim();
+            const nextVal = String(rows[r][c + 1] || rows[r][c + 2] || "").trim();
+            if (/Part\s*No\.?|Cikkszám|Sachnummer/i.test(cell) && nextVal && !partNr) partNr = nextVal;
+            if (/Part\s*Name|Megnevezés|Benennung/i.test(cell) && nextVal && !partName) partName = nextVal;
+            if (/Drawing|Rev|Rajz/i.test(cell) && nextVal) rev = nextVal;
+            if (/Customer|Vevő|Kunde/i.test(cell) && nextVal) customer = nextVal;
+            if (/Date|Dátum|Datum/i.test(cell) && nextVal) {
+              const m = nextVal.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
+              if (m) dateStr = `${m[3].padStart(2, '0')}.${m[2].padStart(2, '0')}.${m[1]}`;
+              else dateStr = nextVal;
+            }
+          }
+        }
+
+        // Fejléc sor keresése (Item / Characteristic / Nominal / Upper / Lower / Cav.)
+        let headerRowIdx = -1;
+        for (let r = 0; r < Math.min(35, rows.length); r++) {
+          const rowStr = rows[r].join(" ");
+          if (/Nominal|Névleges|Soll/i.test(rowStr) && (/Upper|Felső|Oben|Tol/i.test(rowStr))) {
+            headerRowIdx = r;
+            break;
+          }
+        }
+
+        if (headerRowIdx === -1) {
+          alert("Nem sikerült felismerni a mérési táblázat fejlécét (Nominal / Tolerance) az Excel fájlban!");
+          return;
+        }
+
+        const hdrRow = rows[headerRowIdx];
+        const subHdrRow = rows[headerRowIdx + 1] || [];
+
+        let colItem = -1, colDesc = -1, colNom = -1, colUpper = -1, colLower = -1;
+        for (let c = 0; c < hdrRow.length; c++) {
+          const h = String(hdrRow[c] || "").trim();
+          if (/^Item|No\.?|Pos|Tétel/i.test(h) && colItem === -1) colItem = c;
+          else if (/Characteristic|Description|Megnevezés|Merkmal/i.test(h) && colDesc === -1) colDesc = c;
+          else if (/Nominal|Névleges|Soll/i.test(h) && colNom === -1) colNom = c;
+          else if (/Upper|Felső|Oben|\+Tol/i.test(h) && colUpper === -1) colUpper = c;
+          else if (/Lower|Alsó|Unten|\-Tol/i.test(h) && colLower === -1) colLower = c;
+        }
+        if (colItem === -1) colItem = 0;
+        if (colDesc === -1) colDesc = 1;
+
+        // Fészek és darab oszlopok felderítése (pl. Cav.1, Cav.2 vagy Fészek 1...)
+        const sampleColumns = [];
+        let currentCav = "Cav.1";
+        const cavSampleCounters = {};
+
+        const startSampleCol = Math.max(colNom, colUpper, colLower) + 1;
+        for (let c = startSampleCol; c < hdrRow.length; c++) {
+          const topTxt = String(hdrRow[c] || "").trim();
+          const subTxt = String(subHdrRow[c] || "").trim();
+
+          if (/Cav|Fészek|Nest|Kavit/i.test(topTxt)) {
+            currentCav = topTxt.replace(/\s+/g, '');
+          } else if (/Cav|Fészek|Nest|Kavit/i.test(subTxt)) {
+            currentCav = subTxt.replace(/\s+/g, '');
+          }
+
+          // Ellenőrizzük, van-e alatta számérték az adatsorokban
+          let hasNumericData = false;
+          for (let r = headerRowIdx + 1; r < Math.min(headerRowIdx + 15, rows.length); r++) {
+            if (!isNaN(parseNumSafe(rows[r][c]))) {
+              hasNumericData = true;
+              break;
+            }
+          }
+
+          if (hasNumericData) {
+            cavSampleCounters[currentCav] = (cavSampleCounters[currentCav] || 0) + 1;
+            const sampleIdx = cavSampleCounters[currentCav];
+            sampleColumns.push({
+              colIndex: c,
+              cavity: currentCav,
+              sampleIndex: sampleIdx,
+              label: `${currentCav} #${sampleIdx}`
+            });
+          }
+        }
+
+        // Mérési sorok beolvasása
+        const items = [];
+        for (let r = headerRowIdx + 1; r < rows.length; r++) {
+          const row = rows[r];
+          const nom = parseNumSafe(row[colNom]);
+          if (isNaN(nom)) continue;
+
+          const itemNo = String(row[colItem] || (items.length + 1)).trim();
+          const desc = String(row[colDesc] || `Dim_${itemNo}`).trim();
+          let upper = parseNumSafe(row[colUpper]);
+          let lower = parseNumSafe(row[colLower]);
+          if (isNaN(upper)) upper = 0;
+          if (isNaN(lower)) lower = 0;
+          if (lower > 0 && upper >= 0) lower = -lower; // Ha pozitívként írták be az alsó tűrést
+
+          const minTol = +(nom + lower).toFixed(4);
+          const maxTol = +(nom + upper).toFixed(4);
+
+          const values = {};
+          const origValues = {};
+          sampleColumns.forEach(sc => {
+            const v = parseNumSafe(row[sc.colIndex]);
+            if (!isNaN(v)) {
+              values[sc.label] = v;
+              origValues[sc.label] = v;
+            }
+          });
+
+          if (Object.keys(values).length > 0) {
+            items.push({
+              enabled: true,
+              itemNo,
+              desc,
+              nom,
+              upper,
+              lower,
+              minTol,
+              maxTol,
+              values,
+              origValues
+            });
+          }
+        }
+
+        const uniqueCavities = [...new Set(sampleColumns.map(s => s.cavity))];
+
+        ppapData = {
+          fileName: file.name,
+          rawWorkbook: wb,
+          sheetName,
+          headerRowIdx,
+          colNom,
+          colUpper,
+          colLower,
+          sampleColumns,
+          uniqueCavities,
+          selectedCavities: new Set(uniqueCavities),
+          items
+        };
+
+        // Mezők feltöltése
+        document.getElementById('ppapLoadedFileName').textContent = `📄 ${file.name} (${items.length} tétel, ${sampleColumns.length} mérés)`;
+        document.getElementById('ppap_teileNr').value = partNr || "L-08958-1446-00";
+        document.getElementById('ppap_teileBez').value = partName || "Position Sensor EDP";
+        document.getElementById('ppap_rajzszam').value = rev || "A00";
+        document.getElementById('ppap_kunde').value = customer || "Brose";
+        document.getElementById('ppap_datum').value = dateStr || "11.08.2025";
+
+        // Fészek pipák kirajzolása
+        const cavContainer = document.getElementById('ppapCavityCheckboxes');
+        cavContainer.innerHTML = uniqueCavities.map(cav => `
+          <label class="checkbox-pill">
+            <input type="checkbox" checked onchange="togglePpapCavity('${cav}', this.checked)">
+            ${cav}
+          </label>
+        `).join('');
+
+        document.getElementById('ppapWorkspace').style.display = 'block';
+        renderPpapTable();
+      } catch (err) {
+        alert("Hiba a PPAP Excel fájl feldolgozásakor: " + err.message);
+      }
+    }
+
+    function togglePpapCavity(cav, isChecked) {
+      if (!ppapData) return;
+      if (isChecked) ppapData.selectedCavities.add(cav);
+      else ppapData.selectedCavities.delete(cav);
+      renderPpapTable();
+    }
+
+    function getFilteredPpapColumns() {
+      if (!ppapData) return [];
+      const limitVal = document.getElementById('ppapSampleLimit').value;
+      const limitNum = limitVal === "ALL" ? 999 : parseInt(limitVal, 10);
+
+      return ppapData.sampleColumns.filter(sc => 
+        ppapData.selectedCavities.has(sc.cavity) && sc.sampleIndex <= limitNum
+      );
+    }
+
+    function isPpapCellError(item, val) {
+      if (val === undefined || isNaN(val)) return false;
+      return val > item.maxTol || val < item.minTol;
+    }
+
+    function updatePpapCell(itemIdx, colLabel, newValStr) {
+      if (!ppapData) return;
+      const val = parseFloat(newValStr);
+      if (!isNaN(val)) {
+        ppapData.items[itemIdx].values[colLabel] = val;
+        renderPpapTable();
+      }
+    }
+
+    function fixSinglePpapCell(itemIdx, colLabel) {
+      if (!ppapData) return;
+      const item = ppapData.items[itemIdx];
+      const val = item.values[colLabel];
+      if (!isPpapCellError(item, val)) return;
+
+      const band = Math.abs(item.maxTol - item.minTol);
+      const offset = generateNaturalOffset(band);
+      if (val > item.maxTol) {
+        item.values[colLabel] = +(item.maxTol - offset).toFixed(4);
+      } else {
+        item.values[colLabel] = +(item.minTol + offset).toFixed(4);
+      }
+      renderPpapTable();
+    }
+
+    function fixAllPpapErrors() {
+      if (!ppapData) return;
+      const activeCols = getFilteredPpapColumns();
+      ppapData.items.forEach((item, iIdx) => {
+        if (!item.enabled) return;
+        activeCols.forEach(sc => {
+          if (isPpapCellError(item, item.values[sc.label])) {
+            fixSinglePpapCell(iIdx, sc.label);
+          }
+        });
+      });
+      renderPpapTable();
+    }
+
+    function renderPpapTable() {
+      if (!ppapData) return;
+      const activeCols = getFilteredPpapColumns();
+      const nokOnly = document.getElementById('ppapNokOnly').checked;
+
+      // Hibák összegyűjtése az aktív oszlopokra
+      const errorList = [];
+      ppapData.items.forEach((item, iIdx) => {
+        if (!item.enabled) return;
+        activeCols.forEach(sc => {
+          const val = item.values[sc.label];
+          if (isPpapCellError(item, val)) {
+            errorList.push({
+              itemIdx: iIdx,
+              itemNo: item.itemNo,
+              desc: item.desc,
+              colLabel: sc.label,
+              val,
+              minTol: item.minTol,
+              maxTol: item.maxTol
+            });
+          }
+        });
+      });
+
+      const errBox = document.getElementById('ppapErrorSummary');
+      if (errorList.length > 0) {
+        errBox.innerHTML = `
+          <div class="alert-box warning">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <div>
+                <strong>⚠️ Figyelem! ${errorList.length} db tűrésen kívüli érték található a kiválasztott PPAP oszlopokban!</strong>
+                <div style="font-size:12px; margin-top:3px;">Javíthatod őket kézzel a táblázatban, egyenként a ⚡ gombbal, vagy egyszerre mindet:</div>
+              </div>
+              <button class="btn btn-warning" onclick="fixAllPpapErrors()" type="button" style="font-size:13px; padding:8px 14px;">
+                ⚡ Összes PPAP hiba automatikus javítása (${errorList.length} db)
+              </button>
+            </div>
+            <div style="margin-top:8px; max-height:110px; overflow-y:auto; font-size:12px; background:#fff; padding:8px; border-radius:4px; border:1px solid #fde68a;">
+              ${errorList.map(e => `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:2px 0; border-bottom:1px solid #f1f5f9;">
+                  <span>Tétel <b>${e.itemNo}</b> (${e.desc}) &bull; <b>${e.colLabel}</b>: <span style="color:var(--danger); font-weight:bold;">${e.val.toFixed(4)}</span> (Tűrés: ${e.minTol} .. ${e.maxTol})</span>
+                  <button class="btn btn-warning" style="padding:2px 8px; font-size:11px;" onclick="fixSinglePpapCell(${e.itemIdx}, '${e.colLabel}')" type="button">⚡ Javítás</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        errBox.innerHTML = `
+          <div class="alert-box success">
+            <strong>✅ Minden kiválasztott PPAP érték a tűrésmezőn belül van!</strong> Készen áll a Babtec DFQ vagy Excel exportra.
+          </div>
+        `;
+      }
+
+      // Fejléc kirajzolása
+      const thead = document.getElementById('ppapTableHead');
+      let hHtml = `<tr>
+        <th style="width:40px;">DFQ?</th>
+        <th class="megn-col">Tétel</th>
+        <th style="text-align:left; min-width:140px;">Megnevezés</th>
+        <th class="tol-col">Névleges</th>
+        <th class="tol-col">Min</th>
+        <th class="tol-col">Max</th>`;
+      activeCols.forEach(sc => {
+        hHtml += `<th>${sc.label}</th>`;
+      });
+      hHtml += `</tr>`;
+      thead.innerHTML = hHtml;
+
+      // Táblázat törzs
+      const tbody = document.getElementById('ppapTableBody');
+      tbody.innerHTML = "";
+
+      ppapData.items.forEach((item, iIdx) => {
+        const rowHasErr = activeCols.some(sc => isPpapCellError(item, item.values[sc.label]));
+        if (nokOnly && !rowHasErr) return;
+
+        const tr = document.createElement('tr');
+        let rHtml = `
+          <td><input type="checkbox" ${item.enabled ? 'checked' : ''} onchange="ppapData.items[${iIdx}].enabled = this.checked; renderPpapTable();"></td>
+          <td class="megn-col">${item.itemNo}</td>
+          <td style="text-align:left; font-size:12px;">${item.desc}</td>
+          <td class="tol-col">${item.nom.toFixed(4)}</td>
+          <td class="tol-col">${item.minTol.toFixed(4)}</td>
+          <td class="tol-col">${item.maxTol.toFixed(4)}</td>
+        `;
+
+        activeCols.forEach(sc => {
+          const val = item.values[sc.label];
+          const orig = item.origValues[sc.label];
+          if (val !== undefined && !isNaN(val)) {
+            const isErr = isPpapCellError(item, val);
+            const isModified = Math.abs(val - orig) > 0.00001;
+            const cls = isErr ? 'nok' : (isModified ? 'ok-fixed' : '');
+            rHtml += `
+              <td>
+                <input type="number" step="0.0001" class="ppap-cell-input ${cls}" value="${val.toFixed(4)}" onchange="updatePpapCell(${iIdx}, '${sc.label}', this.value)">
+              </td>
+            `;
+          } else {
+            rHtml += `<td>-</td>`;
+          }
+        });
+
+        tr.innerHTML = rHtml;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function buildPpapDfqContent(colsToExport) {
+      const partNr = document.getElementById('ppap_teileNr').value.trim() || "PART-001";
+      const partBez = document.getElementById('ppap_teileBez').value.trim() || "PPAP Part";
+      const rev = document.getElementById('ppap_rajzszam').value.trim() || "A00";
+      const customer = document.getElementById('ppap_kunde').value.trim() || "Customer";
+      const machine = document.getElementById('ppap_maschine').value.trim() || "KS004";
+      const k1201 = document.getElementById('ppap_k1201').value.trim() || "143122070061";
+      const datum = document.getElementById('ppap_datum').value.trim() || "11.08.2025";
+      const baseTime = document.getElementById('ppap_uhrzeit').value.trim() || "08:00:00";
+
+      const activeItems = ppapData.items.filter(it => it.enabled);
+      const cavNames = [...new Set(colsToExport.map(c => c.cavity))].join("_");
+
+      const lines = [];
+      lines.push(`K0100 ${activeItems.length}`);
+      lines.push(`K1001 ${partNr}`);
+      lines.push(`K1002 PPAP_${cavNames}`);
+      lines.push(`K1003 ${partBez}`);
+      lines.push(`K1041 ${rev}`);
+      lines.push(`K1053 ${customer}`);
+      lines.push(`K1081 ${machine}`);
+      lines.push(`K1201 ${k1201}`);
+      lines.push(`K1202 Calypso_PPAP`);
+      lines.push(`K1301 2`);
+      lines.push(`K2004/0 0`);
+      lines.push(`K2005/0 3`);
+      lines.push(`K2013/0 0.0001`);
+      lines.push(`K2022/0 4`);
+      lines.push(`K2142/0 mm`);
+      lines.push(`K2342/0 ${partNr}_PPAP`);
+      lines.push(`K2344/0 Master`);
+      lines.push(`K2415/0 ${k1201}`);
+      lines.push(`K2406/0 Carl Zeiss`);
+
+      activeItems.forEach((item, idx) => {
+        const i = idx + 1;
+        const tolRange = Math.abs(item.maxTol - item.minTol).toFixed(6);
+        lines.push(`K2001/${i} ${i}`);
+        lines.push(`K2002/${i} ${item.itemNo}`);
+        lines.push(`K2003/${i} ${item.desc}`);
+        lines.push(`K2009/${i} 200`);
+        lines.push(`K2100/${i} ${item.nom.toFixed(6)}`);
+        lines.push(`K2101/${i} ${item.nom.toFixed(7)}`);
+        lines.push(`K2110/${i} ${item.minTol.toFixed(6)}`);
+        lines.push(`K2111/${i} ${item.maxTol.toFixed(6)}`);
+        lines.push(`K2112/${i} ${item.lower.toFixed(7)}`);
+        lines.push(`K2113/${i} ${item.upper.toFixed(7)}`);
+        lines.push(`K2120/${i} 1`);
+        lines.push(`K2121/${i} 1`);
+        lines.push(`K2151/${i} ${tolRange}`);
+      });
+
+      const DC4 = String.fromCharCode(20);
+      const SI  = String.fromCharCode(15);
+
+      // Minden kiválasztott oszlop (fészek + darab) egy külön mérési sor +5 mp eltolással
+      colsToExport.forEach((sc, colStepIdx) => {
+        const stepTime = addSecondsToTime(baseTime, colStepIdx * TIME_OFFSET_SECONDS);
+        const ts = `${datum}/${stepTime}`;
+        let rowStr = "";
+        activeItems.forEach(item => {
+          const v = item.values[sc.label] !== undefined ? item.values[sc.label] : item.nom;
+          rowStr += `${v.toFixed(7)}${DC4}0${DC4}${ts}${SI}`;
+        });
+        lines.push(rowStr);
+      });
+
+      return lines.join("\r\n") + "\r\n";
+    }
+
+    function exportPpapDfqSingle() {
+      if (!ppapData) return;
+      const cols = getFilteredPpapColumns();
+      if (!cols.length) {
+        alert("Kérlek válassz ki legalább egy fészket a letöltéshez!");
+        return;
+      }
+      const dfqText = buildPpapDfqContent(cols);
+      const bytes = new Uint8Array(dfqText.length);
+      for (let i = 0; i < dfqText.length; i++) bytes[i] = dfqText.charCodeAt(i) & 0xFF;
+
+      const partNr = (document.getElementById('ppap_teileNr').value.trim() || "PPAP").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const blob = new Blob([bytes], { type: 'application/octet-stream' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${partNr}_BABTEC_PPAP.DFQ`;
+      a.click();
+    }
+
+    async function exportPpapDfqZipByCavity() {
+      if (!ppapData) return;
+      const cols = getFilteredPpapColumns();
+      if (!cols.length) {
+        alert("Kérlek válassz ki legalább egy fészket a letöltéshez!");
+        return;
+      }
+      const zip = new JSZip();
+      const partNr = (document.getElementById('ppap_teileNr').value.trim() || "PPAP").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const cavs = [...new Set(cols.map(c => c.cavity))];
+
+      cavs.forEach(cav => {
+        const cavCols = cols.filter(c => c.cavity === cav);
+        const dfqText = buildPpapDfqContent(cavCols);
+        const bytes = new Uint8Array(dfqText.length);
+        for (let i = 0; i < dfqText.length; i++) bytes[i] = dfqText.charCodeAt(i) & 0xFF;
+        zip.file(`${partNr}_${cav}_PPAP.DFQ`, bytes);
+      });
+
+      const content = await zip.generateAsync({ type: "blob" });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(content);
+      a.download = `${partNr}_PPAP_Feszkenkent_DFQ.zip`;
+      a.click();
+    }
+
+    function exportPpapExcel() {
+      if (!ppapData) return;
+      const cols = getFilteredPpapColumns();
+      if (!cols.length) {
+        alert("Kérlek válassz ki legalább egy fészket a letöltéshez!");
+        return;
+      }
+
+      const headers = ["Tétel", "Megnevezés", "Névleges", "Alsó tűrés", "Felső tűrés", "Min", "Max", ...cols.map(c => c.label)];
+      const wsRows = [headers];
+
+      ppapData.items.forEach(item => {
+        if (!item.enabled) return;
+        const row = [
+          item.itemNo,
+          item.desc,
+          item.nom,
+          item.lower,
+          item.upper,
+          item.minTol,
+          item.maxTol,
+          ...cols.map(c => item.values[c.label] !== undefined ? item.values[c.label] : "")
+        ];
+        wsRows.push(row);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(wsRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "PPAP Mérési Jegyzőkönyv");
+
+      const partNr = (document.getElementById('ppap_teileNr').value.trim() || "PPAP").replace(/[^a-zA-Z0-9_-]/g, "_");
+      XLSX.writeFile(wb, `${partNr}_PPAP_Javitott.xlsx`);
     }
 
     applyLanguage();
