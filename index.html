@@ -3100,7 +3100,7 @@
           for (let r = 0; r < Math.min(40, sheetRows.length); r++) {
             const rowCells = sheetRows[r] || [];
             const hasSampleCode = rowCells.some(cell => /^1_1$/.test(String(cell).trim()));
-            const hasMessungOrNom = rowCells.some(cell => /^(Messung|Nennmaß|Nominal)$/i.test(String(cell).trim()));
+            const hasMessungOrNom = rowCells.some(cell => /^(Messung|Nennmaß|Nominal|Névleges)$/i.test(String(cell).trim()));
 
             if (hasSampleCode || hasMessungOrNom) {
               chosenSheetName = sName;
@@ -3113,14 +3113,14 @@
         }
 
         if (sampleHeaderRowIdx === -1) {
-          alert("Nem sikerült felismerni a mérési táblázatot (Messung / 1_1 / Nennmaß) az Excelben!");
+          alert("Nem sikerült felismerni a mérési táblázatot (Messung / 1_1 / Névleges) az Excelben!");
           return;
         }
 
         let lastHeaderRow = sampleHeaderRowIdx;
         for (let r = Math.max(0, sampleHeaderRowIdx - 4); r <= Math.min(rows.length - 1, sampleHeaderRowIdx + 4); r++) {
           const rowCells = rows[r] || [];
-          if (rowCells.some(c => /^(Messung|1_1|Nennmaß|Nominal)$/i.test(String(c).trim()))) {
+          if (rowCells.some(c => /^(Messung|1_1|Nennmaß|Nominal|Névleges)$/i.test(String(c).trim()))) {
             lastHeaderRow = Math.max(lastHeaderRow, r);
           }
         }
@@ -3133,7 +3133,7 @@
             const nextVal = String(rows[r][c + 1] || rows[r][c + 2] || "").trim();
             if (/Part\s*No\.?|Teile-?Nr|Sachnummer|Cikkszám/i.test(cell) && nextVal && !partNr) partNr = nextVal;
             if (/Part\s*Name|Benennung|Bezeichnung|Megnevezés/i.test(cell) && nextVal && !partName) partName = nextVal;
-            if (/Drawing|Zeichnung|Index|Rev/i.test(cell) && nextVal) rev = nextVal;
+            if (/Drawing|Zeichnung|Index|Rev|Rajzszám/i.test(cell) && nextVal) rev = nextVal;
             if (/Customer|Kunde|Vevő/i.test(cell) && nextVal) customer = nextVal;
             if (/Date|Datum|Dátum/i.test(cell) && nextVal) {
               const m = nextVal.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
@@ -3143,7 +3143,7 @@
           }
         }
 
-        // 3. Oszlopok és fészek-oszlopok (1_1 .. 16_5) azonosítása
+        // Oszlopok és fészek-oszlopok (1_1 .. 16_5) azonosítása
         let colItem = -1, colDesc = -1, colNom = -1, colUpper = -1, colLower = -1, colMin = -1, colMax = -1;
         const sampleColumns = [];
         let maxCols = 0;
@@ -3151,7 +3151,6 @@
           maxCols = Math.max(maxCols, (rows[r] || []).length);
         }
 
-        let stopAtGesamt = false;
         const seenSampleLabels = new Set();
 
         for (let c = 0; c < maxCols; c++) {
@@ -3163,10 +3162,8 @@
           const joined = colTexts.join(" ");
 
           if (/Gesamtkavität|Gesamt/i.test(joined)) {
-            stopAtGesamt = true;
             break;
           }
-          if (stopAtGesamt) break;
 
           if (/^Kavität\s*\d+$/i.test(joined)) {
             continue;
@@ -3181,7 +3178,7 @@
             const label = `${cavName} (${sampleCell})`;
 
             let hasAnyValue = false;
-            for (let r = dataStartRow; r < Math.min(dataStartRow + 25, rows.length); r++) {
+            for (let r = dataStartRow; r < Math.min(dataStartRow + 30, rows.length); r++) {
               if (!isNaN(parseNumSafe((rows[r] || [])[c]))) {
                 hasAnyValue = true;
                 break;
@@ -3200,33 +3197,19 @@
             continue;
           }
 
-          if (colTexts.some(t => /^Messung$/i.test(t))) colItem = c;
-          else if (colTexts.some(t => /^(Merkmal|Bezeichnung|Description|Characteristic|Prüfmaß|Benennung)$/i.test(t)) && colDesc === -1) colDesc = c;
-          else if (colTexts.some(t => /^(Nennmaß|Nominal|Nom\.?|Soll|Névleges)$/i.test(t)) && colNom === -1) colNom = c;
-          else if (colTexts.some(t => /^(OT|Oberes?\s*Abmaß|Upper\s*Tol\.?|Upper|USL|\+Tol|Abmaß\s*\+)$/i.test(t)) && colUpper === -1) colUpper = c;
-          else if (colTexts.some(t => /^(UT|Unteres?\s*Abmaß|Lower\s*Tol\.?|Lower|LSL|\-Tol|Abmaß\s*\-)$/i.test(t)) && colLower === -1) colLower = c;
-          else if (colTexts.some(t => /^(min\.?|Min\s*Wert|Untere\s*Grenze|UGW)$/i.test(t)) && colMin === -1) colMin = c;
-          else if (colTexts.some(t => /^(max\.?|Max\s*Wert|Obere\s*Grenze|OGW)$/i.test(t)) && colMax === -1) colMax = c;
+          // Fejlécnevek rugalmas felismerése (zárójeles megjegyzésekkel együtt, pl. "Alsó tűrés (-)", "Min (Képlet)")
+          if (colTexts.some(t => /^Messung/i.test(t))) colItem = c;
+          else if (colTexts.some(t => /^(Merkmal|Bezeichnung|Description|Characteristic|Prüfmaß|Benennung|Megnevezés)/i.test(t)) && colDesc === -1) colDesc = c;
+          else if (colTexts.some(t => /^(Nennmaß|Nominal|Nom\.?|Soll|Névleges)/i.test(t)) && colNom === -1) colNom = c;
+          else if (colTexts.some(t => /^(OT|Oberes|Upper|USL|\+Tol|Felső\s*tűrés)/i.test(t)) && colUpper === -1) colUpper = c;
+          else if (colTexts.some(t => /^(UT|Unteres|Lower|LSL|\-Tol|Alsó\s*tűrés)/i.test(t)) && colLower === -1) colLower = c;
+          else if (colTexts.some(t => /^min/i.test(t)) && colMin === -1) colMin = c;
+          else if (colTexts.some(t => /^max/i.test(t)) && colMax === -1) colMax = c;
         }
 
-        if (colItem === -1) colItem = 2;
+        if (colItem === -1) colItem = 0;
 
-        const firstSampleCol = sampleColumns.length > 0 ? sampleColumns[0].colIndex : maxCols;
-        if (colNom === -1) {
-          for (let c = colItem + 1; c < firstSampleCol; c++) {
-            let numCount = 0;
-            for (let r = dataStartRow; r < Math.min(dataStartRow + 15, rows.length); r++) {
-              if (!isNaN(parseNumSafe((rows[r] || [])[c]))) numCount++;
-            }
-            if (numCount >= 3) {
-              if (colNom === -1) colNom = c;
-              else if (colUpper === -1) colUpper = c;
-              else if (colLower === -1) colLower = c;
-            }
-          }
-        }
-
-        // 4. Mérési sorok beolvasása
+        // Mérési sorok beolvasása
         const items = [];
         for (let r = dataStartRow; r < rows.length; r++) {
           const row = rows[r] || [];
@@ -3256,14 +3239,22 @@
 
           const baseNom = !isNaN(nom) ? nom : 0;
 
-          if (!isNaN(minTol) && !isNaN(maxTol)) {
-            // Határértékek megadva
+          // Ha az Excel képletből (F/G oszlop) megvan a Min és Max, és különböznek a névlegestől, azokat használjuk
+          if (!isNaN(minTol) && !isNaN(maxTol) && (Math.abs(minTol - baseNom) > 0.00001 || Math.abs(maxTol - baseNom) > 0.00001)) {
+            // Határértékek készen vannak
           } else if (!isNaN(upper) || !isNaN(lower)) {
             if (isNaN(upper)) upper = 0;
             if (isNaN(lower)) lower = 0;
-            if (lower > 0 && upper >= 0) lower = -lower;
-            minTol = +(baseNom + lower).toFixed(4);
-            maxTol = +(baseNom + upper).toFixed(4);
+
+            // Ha a felhasználó a D/E oszlopba nem tűréseltérést (pl. -0.1 / +0.1), hanem kész határértéket (pl. 9.1 / 9.3) másolt be:
+            if (baseNom > 0 && Math.abs(lower) > baseNom * 0.5 && Math.abs(upper) > baseNom * 0.5) {
+              minTol = lower;
+              maxTol = upper;
+            } else {
+              if (lower > 0 && upper >= 0) lower = -lower;
+              minTol = +(baseNom + lower).toFixed(4);
+              maxTol = +(baseNom + upper).toFixed(4);
+            }
           } else {
             minTol = baseNom;
             maxTol = baseNom;
