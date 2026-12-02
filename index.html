@@ -432,7 +432,7 @@
     .meta-text { font-size: 11px; color: #555; margin-top: 2px; }
 
     .ppap-cell-input {
-      width: 78px;
+      width: 82px;
       padding: 4px 6px;
       border: 1px solid #cbd5e1;
       border-radius: 4px;
@@ -607,7 +607,7 @@
       <div class="upload-box no-print" id="ppapDropZone" style="background: #f0f9ff; border-color: #38bdf8; padding: 20px;">
         <input type="file" id="ppapFileSelector" accept=".xlsx,.xls" style="display: none;">
         <h3 style="color: #0369a1;" id="ppapDropTitle">📋 Kattints ide vagy húzd be a céges PPAP Excel (.xlsx / .xls) mérési táblázatot</h3>
-        <p id="ppapDropSub">Babtec PPAP kompatibilis DFQ és javított Excel generálás • Messung pozíciószámok és Kavität 1–16+ fészekblokkok felismerése</p>
+        <p id="ppapDropSub">Babtec PPAP kompatibilis DFQ és javított Excel generálás • Nyers, kerekítés nélküli értékekkel és fészek-szűrővel</p>
       </div>
 
       <div id="ppapWorkspace" style="display: none;">
@@ -3058,7 +3058,7 @@
     }
 
     // =========================================================================
-    // 5. MODUL: PPAP EXCEL -> BABTEC DFQ / EXCEL KONVERTER ÉS VALIDÁTOR
+    // 5. MODUL: PPAP EXCEL -> BABTEC DFQ / EXCEL KONVERTER (KEREKÍTÉS NÉLKÜL)
     // =========================================================================
     let ppapData = null;
 
@@ -3082,6 +3082,16 @@
       if (typeof val === "number") return val;
       const cleaned = String(val).replace(',', '.').replace(/[^\d.+-]/g, '');
       return parseFloat(cleaned);
+    }
+
+    // Lebegőpontos szám tisztítása kerekítés nélkül (pl. 9.15 -> "9.15", 4.585 -> "4.585")
+    function formatRawNum(num) {
+      if (num === undefined || num === null || isNaN(num)) return "";
+      return String(parseFloat(Number(num).toPrecision(12)));
+    }
+
+    function cleanFloatMath(num) {
+      return parseFloat(Number(num).toPrecision(12));
     }
 
     async function handlePpapExcelUpload(file) {
@@ -3143,7 +3153,6 @@
           }
         }
 
-        // Oszlopok és fészek-oszlopok (1_1 .. 16_5) azonosítása
         let colItem = -1, colDesc = -1, colNom = -1, colUpper = -1, colLower = -1, colMin = -1, colMax = -1;
         const sampleColumns = [];
         let maxCols = 0;
@@ -3197,7 +3206,6 @@
             continue;
           }
 
-          // Fejlécnevek rugalmas felismerése (zárójeles megjegyzésekkel együtt, pl. "Alsó tűrés (-)", "Min (Képlet)")
           if (colTexts.some(t => /^Messung/i.test(t))) colItem = c;
           else if (colTexts.some(t => /^(Merkmal|Bezeichnung|Description|Characteristic|Prüfmaß|Benennung|Megnevezés)/i.test(t)) && colDesc === -1) colDesc = c;
           else if (colTexts.some(t => /^(Nennmaß|Nominal|Nom\.?|Soll|Névleges)/i.test(t)) && colNom === -1) colNom = c;
@@ -3209,7 +3217,6 @@
 
         if (colItem === -1) colItem = 0;
 
-        // Mérési sorok beolvasása
         const items = [];
         for (let r = dataStartRow; r < rows.length; r++) {
           const row = rows[r] || [];
@@ -3239,35 +3246,32 @@
 
           const baseNom = !isNaN(nom) ? nom : 0;
 
-          // Ha az Excel képletből (F/G oszlop) megvan a Min és Max, és különböznek a névlegestől, azokat használjuk
-          if (!isNaN(minTol) && !isNaN(maxTol) && (Math.abs(minTol - baseNom) > 0.00001 || Math.abs(maxTol - baseNom) > 0.00001)) {
+          if (!isNaN(minTol) && !isNaN(maxTol) && (Math.abs(minTol - baseNom) > 0.0000001 || Math.abs(maxTol - baseNom) > 0.0000001)) {
             // Határértékek készen vannak
           } else if (!isNaN(upper) || !isNaN(lower)) {
             if (isNaN(upper)) upper = 0;
             if (isNaN(lower)) lower = 0;
 
-            // Ha a felhasználó a D/E oszlopba nem tűréseltérést (pl. -0.1 / +0.1), hanem kész határértéket (pl. 9.1 / 9.3) másolt be:
             if (baseNom > 0 && Math.abs(lower) > baseNom * 0.5 && Math.abs(upper) > baseNom * 0.5) {
               minTol = lower;
               maxTol = upper;
             } else {
               if (lower > 0 && upper >= 0) lower = -lower;
-              minTol = +(baseNom + lower).toFixed(4);
-              maxTol = +(baseNom + upper).toFixed(4);
+              minTol = cleanFloatMath(baseNom + lower);
+              maxTol = cleanFloatMath(baseNom + upper);
             }
           } else {
             minTol = baseNom;
             maxTol = baseNom;
           }
 
-          // AUTOMATIKUS VÉDELEM: A kisebb szám MINDIG a Min (USG), a nagyobb MINDIG a Max (OSG)!
           if (minTol > maxTol) {
             const tmp = minTol;
             minTol = maxTol;
             maxTol = tmp;
           }
-          lower = +(minTol - baseNom).toFixed(4);
-          upper = +(maxTol - baseNom).toFixed(4);
+          lower = cleanFloatMath(minTol - baseNom);
+          upper = cleanFloatMath(maxTol - baseNom);
 
           items.push({
             enabled: true,
@@ -3381,9 +3385,9 @@
       const band = Math.abs(item.maxTol - item.minTol);
       const offset = generateNaturalOffset(band);
       if (val > item.maxTol) {
-        item.values[colLabel] = +(item.maxTol - offset).toFixed(4);
+        item.values[colLabel] = cleanFloatMath(item.maxTol - offset);
       } else {
-        item.values[colLabel] = +(item.minTol + offset).toFixed(4);
+        item.values[colLabel] = cleanFloatMath(item.minTol + offset);
       }
       renderPpapTable();
     }
@@ -3442,7 +3446,7 @@
             <div style="margin-top:8px; max-height:110px; overflow-y:auto; font-size:12px; background:#fff; padding:8px; border-radius:4px; border:1px solid #fde68a;">
               ${errorList.map(e => `
                 <div style="display:flex; justify-content:space-between; align-items:center; padding:2px 0; border-bottom:1px solid #f1f5f9;">
-                  <span>Messung <b>${e.itemNo}</b> (${e.desc}) &bull; <b>${e.colLabel}</b>: <span style="color:var(--danger); font-weight:bold;">${e.val.toFixed(4)}</span> (Tűrés: ${e.minTol} .. ${e.maxTol})</span>
+                  <span>Messung <b>${e.itemNo}</b> (${e.desc}) &bull; <b>${e.colLabel}</b>: <span style="color:var(--danger); font-weight:bold;">${formatRawNum(e.val)}</span> (Tűrés: ${formatRawNum(e.minTol)} .. ${formatRawNum(e.maxTol)})</span>
                   <button class="btn btn-warning" style="padding:2px 8px; font-size:11px;" onclick="fixSinglePpapCell(${e.itemIdx}, '${e.colLabel}')" type="button">⚡ Javítás</button>
                 </div>
               `).join('')}
@@ -3483,9 +3487,9 @@
           <td><input type="checkbox" ${item.enabled ? 'checked' : ''} onchange="ppapData.items[${iIdx}].enabled = this.checked; renderPpapTable();"></td>
           <td class="megn-col">${item.itemNo}</td>
           <td style="text-align:left; font-size:12px;">${item.desc}</td>
-          <td class="tol-col">${item.nom.toFixed(4)}</td>
-          <td class="tol-col">${item.minTol.toFixed(4)}</td>
-          <td class="tol-col">${item.maxTol.toFixed(4)}</td>
+          <td class="tol-col">${formatRawNum(item.nom)}</td>
+          <td class="tol-col">${formatRawNum(item.minTol)}</td>
+          <td class="tol-col">${formatRawNum(item.maxTol)}</td>
         `;
 
         activeCols.forEach(sc => {
@@ -3493,11 +3497,11 @@
           const orig = item.origValues[sc.label];
           if (val !== undefined && !isNaN(val)) {
             const isErr = isPpapCellError(item, val);
-            const isModified = Math.abs(val - orig) > 0.00001;
+            const isModified = Math.abs(val - orig) > 0.0000001;
             const cls = isErr ? 'nok' : (isModified ? 'ok-fixed' : '');
             rHtml += `
               <td>
-                <input type="number" step="0.0001" class="ppap-cell-input ${cls}" value="${val.toFixed(4)}" onchange="updatePpapCell(${iIdx}, '${sc.label}', this.value)">
+                <input type="number" step="any" class="ppap-cell-input ${cls}" value="${formatRawNum(val)}" onchange="updatePpapCell(${iIdx}, '${sc.label}', this.value)">
               </td>
             `;
           } else {
@@ -3546,20 +3550,20 @@
 
       activeItems.forEach((item, idx) => {
         const i = idx + 1;
-        const tolRange = Math.abs(item.maxTol - item.minTol).toFixed(6);
+        const tolRange = cleanFloatMath(Math.abs(item.maxTol - item.minTol));
         lines.push(`K2001/${i} ${i}`);
         lines.push(`K2002/${i} ${item.itemNo}`);
         lines.push(`K2003/${i} ${item.desc}`);
         lines.push(`K2009/${i} 200`);
-        lines.push(`K2100/${i} ${item.nom.toFixed(6)}`);
-        lines.push(`K2101/${i} ${item.nom.toFixed(7)}`);
-        lines.push(`K2110/${i} ${item.minTol.toFixed(6)}`);
-        lines.push(`K2111/${i} ${item.maxTol.toFixed(6)}`);
-        lines.push(`K2112/${i} ${item.lower.toFixed(7)}`);
-        lines.push(`K2113/${i} ${item.upper.toFixed(7)}`);
+        lines.push(`K2100/${i} ${formatRawNum(item.nom)}`);
+        lines.push(`K2101/${i} ${formatRawNum(item.nom)}`);
+        lines.push(`K2110/${i} ${formatRawNum(item.minTol)}`);
+        lines.push(`K2111/${i} ${formatRawNum(item.maxTol)}`);
+        lines.push(`K2112/${i} ${formatRawNum(item.lower)}`);
+        lines.push(`K2113/${i} ${formatRawNum(item.upper)}`);
         lines.push(`K2120/${i} 1`);
         lines.push(`K2121/${i} 1`);
-        lines.push(`K2151/${i} ${tolRange}`);
+        lines.push(`K2151/${i} ${formatRawNum(tolRange)}`);
       });
 
       const DC4 = String.fromCharCode(20);
@@ -3571,7 +3575,7 @@
         let rowStr = "";
         activeItems.forEach(item => {
           const v = item.values[sc.label] !== undefined ? item.values[sc.label] : item.nom;
-          rowStr += `${v.toFixed(7)}${DC4}0${DC4}${ts}${SI}`;
+          rowStr += `${formatRawNum(v)}${DC4}0${DC4}${ts}${SI}`;
         });
         lines.push(rowStr);
       });
